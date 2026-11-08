@@ -1,0 +1,13 @@
+services:
+    paneo-worker-cert-init:
+        image: paneo-worker-cert-seeder:v0.1
+        container_name: paneo-worker-cert-seeder
+        restart: no
+        volumes:
+        - ./certs:/cert/
+        environment:
+          - ServerKey=${ServerKey}
+          - ServerCSR=${ServerCSR}
+          - WorkerDNS=${WorkerDNS}
+          - WorkerIP=${WorkerIP}
+        
