@@ -39,6 +39,10 @@ builder.Services.AddHttpClient<WorkerRegistrationService>();
 builder.Services.AddHttpClient<PollService>(c => c.Timeout = TimeSpan.FromSeconds(10));
 builder.Services.AddHostedService<PollServiceBackground>();
 
+// gRPC mTLS to the master: starts once ca.crt + worker.crt exist (after approval), then heartbeats.
+builder.Services.AddSingleton<MasterGrpcChannel>();
+builder.Services.AddHostedService<GrpcHelloBackground>();
+
 var app = builder.Build();
 
 using (var scope = app.Services.CreateScope())

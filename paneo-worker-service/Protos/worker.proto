@@ -1,0 +1,28 @@
+syntax = "proto3";
+
+option csharp_namespace = "paneo_worker_service.Grpc";
+
+package paneo.worker.v1;
+
+import "google/protobuf/timestamp.proto";
+
+// Served only on the mTLS gRPC port (Grpc:Port). The worker authenticates with the
+// client certificate it received from GET /api/v1/Worker/Request/{RequestId}.
+// The worker ID is taken from the certificate (CN), never from the request body.
+service WorkerGateway {
+  // First call after the certificate was issued: moves the worker from Approved to Registered.
+  // Later calls are allowed and only refresh LastConnection / IP.
+  rpc Hello (WorkerHelloRequest) returns (WorkerHelloReply);
+}
+
+message WorkerHelloRequest {
+  string worker_name = 1;
+  string agent_version = 2;
+}
+
+message WorkerHelloReply {
+  int32 worker_id = 1;
+  string status = 2;
+  google.protobuf.Timestamp registered_at = 3;
+  google.protobuf.Timestamp server_time = 4;
+}
