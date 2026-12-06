@@ -1,0 +1,55 @@
+syntax = "proto3";
+
+package paneo.device.v1;
+
+option csharp_namespace = "paneo_worker_service.DeviceGrpc";
+
+// gRPC endpoint on the worker that devices talk to AFTER they were approved.
+// The connection is mutual TLS: the device presents the certificate signed by
+// the master CA. The worker must verify that `device_id` in the requests
+// matches the device ID embedded in the client certificate.
+service DeviceService {
+  // First call after the mTLS connection is established.
+  rpc Hello(HelloRequest) returns (HelloResponse);
+
+  // Periodic status report (heartbeat).
+  rpc ReportStatus(StatusReport) returns (StatusAck);
+}
+
+message DeviceStatus {
+  string hostname = 1;
+  string os_name = 2;
+  string os_version = 3;
+  string kernel_version = 4;
+  uint64 uptime_seconds = 5;
+  float cpu_usage_percent = 6;
+  uint64 memory_total_bytes = 7;
+  uint64 memory_used_bytes = 8;
+  // Unix timestamp in milliseconds when the status was collected.
+  int64 collected_at_unix_ms = 9;
+}
+
+message HelloRequest {
+  string device_id = 1;
+  string device_name = 2;
+  string agent_version = 3;
+  DeviceStatus status = 4;
+}
+
+message HelloResponse {
+  bool accepted = 1;
+  string message = 2;
+  // Optional: worker can tell the device how often to report its status.
+  // 0 = keep the device's configured default.
+  uint32 status_interval_seconds = 3;
+}
+
+message StatusReport {
+  string device_id = 1;
+  DeviceStatus status = 2;
+}
+
+message StatusAck {
+  bool ok = 1;
+  string message = 2;
+}

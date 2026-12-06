@@ -26,3 +26,92 @@ message WorkerHelloReply {
   google.protobuf.Timestamp registered_at = 3;
   google.protobuf.Timestamp server_time = 4;
 }
+
+// --- Devices --------------------------------------------------------------------------
+// Devices never talk to the master directly. The worker relays their registration and
+// their mTLS hello over its own (worker-authenticated) channel.
+service DeviceGateway {
+  // Device sent its CSR + basic information to the worker. Master stores a Pending device
+  // and returns a request ID + poll secret (only a hash of the secret is stored).
+  rpc RegisterDevice (RegisterDeviceRequest) returns (RegisterDeviceReply);
+
+  // Device polls (through the worker) whether it was approved. NOT_FOUND for unknown request
+  // or wrong poll secret.
+  rpc GetDeviceRequest (GetDeviceRequestRequest) returns (GetDeviceRequestReply);
+
+  // Device connected to the worker via mTLS. The worker passes the certificate thumbprint,
+  // the master checks it against the issued certificate and the device status.
+  rpc DeviceHello (DeviceHelloRequest) returns (DeviceHelloReply);
+
+  // Worker requests a TLS server certificate for its device mTLS port (signed by the Paneo CA,
+  // so devices can verify it with the ca.crt they received on approval).
+  rpc IssueDeviceServerCertificate (IssueDeviceServerCertificateRequest) returns (IssueDeviceServerCertificateReply);
+}
+
+message RegisterDeviceRequest {
+  string device_name = 1;
+  string hostname = 2;
+  string os_name = 3;
+  string os_version = 4;
+  string kernel_version = 5;
+  string agent_version = 6;
+  string fingerprint = 7;
+  string csr_pem = 8;
+  // Taken by the worker from HttpContext.Connection.RemoteIpAddress.
+  string device_ip = 9;
+}
+
+message RegisterDeviceReply {
+  string request_id = 1;
+  string poll_secret = 2;
+}
+
+message GetDeviceRequestRequest {
+  string request_id = 1;
+  string poll_secret = 2;
+}
+
+message GetDeviceRequestReply {
+  // Pending, Approved, Registered, Rejected, Expired, Revoked
+  string status = 1;
+  string device_id = 2;
+  string certificate_pem = 3;
+  string ca_certificate_pem = 4;
+  string message = 5;
+}
+
+message DeviceStatusInfo {
+  string hostname = 1;
+  string os_name = 2;
+  string os_version = 3;
+  string kernel_version = 4;
+  uint64 uptime_seconds = 5;
+  float cpu_usage_percent = 6;
+  uint64 memory_total_bytes = 7;
+  uint64 memory_used_bytes = 8;
+}
+
+message DeviceHelloRequest {
+  int32 device_id = 1;
+  string cert_thumbprint = 2;
+  string device_ip = 3;
+  string device_name = 4;
+  string agent_version = 5;
+  DeviceStatusInfo status = 6;
+}
+
+message DeviceHelloReply {
+  bool accepted = 1;
+  string status = 2;
+  string message = 3;
+}
+
+message IssueDeviceServerCertificateRequest {
+  string csr_pem = 1;
+  repeated string host_names = 2;
+}
+
+message IssueDeviceServerCertificateReply {
+  string certificate_pem = 1;
+  string ca_certificate_pem = 2;
+}

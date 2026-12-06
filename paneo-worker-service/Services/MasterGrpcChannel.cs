@@ -1,4 +1,4 @@
-using System.Net.Security;
+﻿using System.Net.Security;
 using System.Security.Cryptography.X509Certificates;
 using Grpc.Net.Client;
 using paneo_worker_service.Grpc;
@@ -38,7 +38,12 @@ public sealed class MasterGrpcChannel : IDisposable
     /// <summary>True as soon as the master has issued our certificate (poll finished with Approved).</summary>
     public bool CertificatesAvailable => File.Exists(CaPath) && File.Exists(CertPath);
 
-    public WorkerGateway.WorkerGatewayClient CreateClient()
+    public WorkerGateway.WorkerGatewayClient CreateClient() => new(GetChannel());
+
+    /// <summary>Client for the device relay calls (registration, poll, device hello).</summary>
+    public DeviceGateway.DeviceGatewayClient CreateDeviceClient() => new(GetChannel());
+
+    private GrpcChannel GetChannel()
     {
         lock (_lock)
         {
@@ -49,7 +54,7 @@ public sealed class MasterGrpcChannel : IDisposable
                 _channel = BuildChannel();
                 _certWriteTime = writeTime;
             }
-            return new WorkerGateway.WorkerGatewayClient(_channel);
+            return _channel;
         }
     }
 
