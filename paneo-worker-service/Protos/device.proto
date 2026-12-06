@@ -27,6 +27,26 @@ message DeviceStatus {
   uint64 memory_used_bytes = 8;
   // Unix timestamp in milliseconds when the status was collected.
   int64 collected_at_unix_ms = 9;
+  // Currently connected displays (empty = none connected / not detectable).
+  repeated ConnectedDisplay displays = 10;
+}
+
+// A connected monitor, read from the kernel DRM subsystem (/sys/class/drm) and its EDID.
+message ConnectedDisplay {
+  // DRM connector, e.g. "HDMI-A-1", "DP-2", "eDP-1".
+  string connector = 1;
+  // Monitor name from the EDID, e.g. "DELL U2720Q".
+  string name = 2;
+  // 3-letter PNP manufacturer ID from the EDID, e.g. "DEL".
+  string manufacturer = 3;
+  // Preferred (native) resolution in pixels.
+  uint32 width_px = 4;
+  uint32 height_px = 5;
+  // Physical size of the visible area in millimetres (0 = unknown, e.g. projectors).
+  uint32 width_mm = 6;
+  uint32 height_mm = 7;
+  // Screen diagonal in inches, computed from the physical size (0 = unknown).
+  float diagonal_inches = 8;
 }
 
 message HelloRequest {

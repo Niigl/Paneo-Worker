@@ -90,6 +90,17 @@ public sealed class DeviceGrpcService : DeviceService.DeviceServiceBase
                 MemoryTotalBytes = status.MemoryTotalBytes,
                 MemoryUsedBytes = status.MemoryUsedBytes
             };
+            request.Status.Displays.AddRange(status.Displays.Select(d => new DisplayInfo
+            {
+                Connector = d.Connector,
+                Name = d.Name,
+                Manufacturer = d.Manufacturer,
+                WidthPx = d.WidthPx,
+                HeightPx = d.HeightPx,
+                WidthMm = d.WidthMm,
+                HeightMm = d.HeightMm,
+                DiagonalInches = d.DiagonalInches
+            }));
         }
 
         try

@@ -89,6 +89,19 @@ message DeviceStatusInfo {
   float cpu_usage_percent = 6;
   uint64 memory_total_bytes = 7;
   uint64 memory_used_bytes = 8;
+  // Connected displays; the master replaces the stored list with this one on every report.
+  repeated DisplayInfo displays = 9;
+}
+
+message DisplayInfo {
+  string connector = 1;
+  string name = 2;
+  string manufacturer = 3;
+  uint32 width_px = 4;
+  uint32 height_px = 5;
+  uint32 width_mm = 6;
+  uint32 height_mm = 7;
+  float diagonal_inches = 8;
 }
 
 message DeviceHelloRequest {
