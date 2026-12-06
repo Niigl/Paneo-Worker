@@ -13,6 +13,19 @@ service WorkerGateway {
   // First call after the certificate was issued: moves the worker from Approved to Registered.
   // Later calls are allowed and only refresh LastConnection / IP.
   rpc Hello (WorkerHelloRequest) returns (WorkerHelloReply);
+
+  // Renews the worker certificate while the current one is still valid. Same worker ID,
+  // no new approval. The previous certificate stays accepted until the new one is used.
+  rpc RenewCertificate (RenewWorkerCertificateRequest) returns (RenewWorkerCertificateReply);
+}
+
+message RenewWorkerCertificateRequest {
+  string csr_pem = 1;
+}
+
+message RenewWorkerCertificateReply {
+  string certificate_pem = 1;
+  string ca_certificate_pem = 2;
 }
 
 message WorkerHelloRequest {
@@ -46,6 +59,20 @@ service DeviceGateway {
   // Worker requests a TLS server certificate for its device mTLS port (signed by the Paneo CA,
   // so devices can verify it with the ca.crt they received on approval).
   rpc IssueDeviceServerCertificate (IssueDeviceServerCertificateRequest) returns (IssueDeviceServerCertificateReply);
+
+  // Device renews its certificate over its (still valid) mTLS connection to the worker.
+  rpc RenewDeviceCertificate (RenewDeviceCertificateRequest) returns (RenewDeviceCertificateReply);
+}
+
+message RenewDeviceCertificateRequest {
+  int32 device_id = 1;
+  string cert_thumbprint = 2;
+  string csr_pem = 3;
+}
+
+message RenewDeviceCertificateReply {
+  string certificate_pem = 1;
+  string ca_certificate_pem = 2;
 }
 
 message RegisterDeviceRequest {

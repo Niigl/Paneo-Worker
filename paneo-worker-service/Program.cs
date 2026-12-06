@@ -45,6 +45,7 @@ builder.Services.AddHostedService<PollServiceBackground>();
 // gRPC mTLS to the master: starts once ca.crt + worker.crt exist (after approval), then heartbeats.
 builder.Services.AddSingleton<MasterGrpcChannel>();
 builder.Services.AddHostedService<GrpcHelloBackground>();
+builder.Services.AddHostedService<WorkerCertificateRenewalBackground>();
 
 // --- Device gRPC (mTLS) ---------------------------------------------------------------
 // Own HTTPS port that requires a device client certificate (CN=device-{id}) of the Paneo CA.

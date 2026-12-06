@@ -14,6 +14,20 @@ service DeviceService {
 
   // Periodic status report (heartbeat).
   rpc ReportStatus(StatusReport) returns (StatusAck);
+
+  // Renews the device certificate while the current one is still valid (no new approval
+  // needed, the mTLS connection proves the identity). The device ID stays the same.
+  rpc RenewCertificate(RenewCertificateRequest) returns (RenewCertificateResponse);
+}
+
+message RenewCertificateRequest {
+  string device_id = 1;
+  string csr_pem = 2;
+}
+
+message RenewCertificateResponse {
+  string certificate_pem = 1;
+  string ca_certificate_pem = 2;
 }
 
 message DeviceStatus {

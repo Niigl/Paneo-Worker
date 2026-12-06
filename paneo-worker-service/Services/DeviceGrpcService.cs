@@ -49,6 +49,38 @@ public sealed class DeviceGrpcService : DeviceService.DeviceServiceBase
         return new StatusAck { Ok = reply.Accepted, Message = reply.Message };
     }
 
+    /// <summary>
+    /// Certificate renewal over the still valid mTLS connection: relayed to the master, which checks
+    /// the presented certificate and issues a new one for the same device ID.
+    /// </summary>
+    public override async Task<RenewCertificateResponse> RenewCertificate(RenewCertificateRequest request, ServerCallContext context)
+    {
+        var deviceId = VerifyDevice(request.DeviceId, context);
+        var thumbprint = context.GetHttpContext().Connection.ClientCertificate!.Thumbprint;
+
+        try
+        {
+            var reply = await _master.CreateDeviceClient().RenewDeviceCertificateAsync(
+                new RenewDeviceCertificateRequest { DeviceId = deviceId, CertThumbprint = thumbprint, CsrPem = request.CsrPem },
+                deadline: DateTime.UtcNow.Add(MasterTimeout), cancellationToken: context.CancellationToken);
+
+            _log.LogInformation("Zertifikat von Device {DeviceId} verlängert", deviceId);
+            return new RenewCertificateResponse { CertificatePem = reply.CertificatePem, CaCertificatePem = reply.CaCertificatePem };
+        }
+        catch (RpcException ex) when (ex.StatusCode is StatusCode.PermissionDenied or StatusCode.InvalidArgument)
+        {
+            _log.LogWarning("Master lehnt Zertifikatsverlängerung für Device {DeviceId} ab: {Detail}", deviceId, ex.Status.Detail);
+            throw new RpcException(new Status(ex.StatusCode, ex.Status.Detail));
+        }
+        catch (RpcException ex)
+        {
+            _log.LogWarning("Zertifikatsverlängerung für Device {DeviceId} am Master fehlgeschlagen: {Code} {Detail}",
+                deviceId, ex.StatusCode, ex.Status.Detail);
+            if (ex.StatusCode is StatusCode.Unavailable or StatusCode.DeadlineExceeded) _master.Reset();
+            throw new RpcException(new Status(StatusCode.Unavailable, "Master not reachable"));
+        }
+    }
+
     /// <summary>"Verify Device ID in Cert": the ID in the request must be the one the CA signed.</summary>
     private static int VerifyDevice(string requestedId, ServerCallContext context)
     {
