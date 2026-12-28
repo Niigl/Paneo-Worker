@@ -1,4 +1,6 @@
-﻿using System.Text;
+﻿using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
+using System.Text;
 using Newtonsoft.Json;
 using paneo_worker_service.DTO;
 
@@ -9,21 +11,41 @@ public sealed class WorkerRegistrationService
     private readonly HttpClient _httpClient;
     private readonly IConfiguration _configuration;
     private readonly IWorkerRegistrationStore _store;
+    private readonly ILogger<WorkerRegistrationService> _log;
+
+    /// <summary>Hex chars of SHA-256(SPKI) the master shows in management (WorkerController).</summary>
+    public const int FingerprintLength = 12;
 
     public WorkerRegistrationService(
         HttpClient httpClient,
         IConfiguration configuration,
-        IWorkerRegistrationStore store)
+        IWorkerRegistrationStore store,
+        ILogger<WorkerRegistrationService> log)
     {
         _httpClient = httpClient;
         _configuration = configuration;
         _store = store;
+        _log = log;
     }
 
     public async Task<WorkerRegistration> EnsureRegisteredAsync(CancellationToken ct = default)
     {
         var existing = await _store.LoadAsync(ct);
-        return existing ?? await RegisterAsync(ct);
+        var registration = existing ?? await RegisterAsync(ct);
+
+        var fingerprint = FingerprintOf(await ReadCsrAsync(ct));
+        _log.LogInformation("Worker-Fingerprint: {Fingerprint} (Request {RequestId}) - im Management vergleichen",
+            fingerprint, registration.RequestId);
+
+        return registration;
+    }
+
+    /// Same value the master computes from the CSR: first 12 hex chars of SHA-256 over the public key (SPKI).
+    public static string FingerprintOf(string csrPem)
+    {
+        var csr = CertificateRequest.LoadSigningRequestPem(
+            csrPem, HashAlgorithmName.SHA256, CertificateRequestLoadOptions.Default);
+        return Convert.ToHexString(SHA256.HashData(csr.PublicKey.ExportSubjectPublicKeyInfo()))[..FingerprintLength];
     }
 
     public async Task<WorkerRegistration> RegisterAsync(CancellationToken ct = default)
