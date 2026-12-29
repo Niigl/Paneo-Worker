@@ -5,6 +5,7 @@ option csharp_namespace = "paneo_worker_service.Grpc";
 package paneo.worker.v1;
 
 import "google/protobuf/timestamp.proto";
+import "schedule.proto";
 
 // Served only on the mTLS gRPC port (Grpc:Port). The worker authenticates with the
 // client certificate it received from GET /api/v1/Worker/Request/{RequestId}.
@@ -62,6 +63,27 @@ service DeviceGateway {
 
   // Device renews its certificate over its (still valid) mTLS connection to the worker.
   rpc RenewDeviceCertificate (RenewDeviceCertificateRequest) returns (RenewDeviceCertificateReply);
+
+  // What the device has to show: the schedules it is assigned to, resolved into a timeline.
+  rpc GetDeviceSchedule (GetDeviceScheduleRequest) returns (paneo.content.v1.SchedulePlan);
+
+  // A file used by one of the device's schedules. PERMISSION_DENIED for every other file.
+  rpc DownloadDeviceFile (DownloadDeviceFileRequest) returns (stream paneo.content.v1.FileChunk);
+}
+
+message GetDeviceScheduleRequest {
+  int32 device_id = 1;
+  string cert_thumbprint = 2;
+  // Revision the device already has; empty = send the full plan.
+  string known_revision = 3;
+}
+
+message DownloadDeviceFileRequest {
+  int32 device_id = 1;
+  string cert_thumbprint = 2;
+  string file_key = 3;
+  // Version the worker has cached; empty = send the data.
+  string cached_version = 4;
 }
 
 message RenewDeviceCertificateRequest {

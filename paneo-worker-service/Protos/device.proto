@@ -2,6 +2,8 @@ syntax = "proto3";
 
 package paneo.device.v1;
 
+import "schedule.proto";
+
 option csharp_namespace = "paneo_worker_service.DeviceGrpc";
 
 // gRPC endpoint on the worker that devices talk to AFTER they were approved.
@@ -18,6 +20,23 @@ service DeviceService {
   // Renews the device certificate while the current one is still valid (no new approval
   // needed, the mTLS connection proves the identity). The device ID stays the same.
   rpc RenewCertificate(RenewCertificateRequest) returns (RenewCertificateResponse);
+
+  // The schedules assigned to this device, resolved into a timeline.
+  rpc GetSchedule(GetScheduleRequest) returns (paneo.content.v1.SchedulePlan);
+
+  // A file used by one of these schedules.
+  rpc DownloadFile(DownloadFileRequest) returns (stream paneo.content.v1.FileChunk);
+}
+
+message GetScheduleRequest {
+  string device_id = 1;
+  // Revision the device already has; empty = send the full plan.
+  string known_revision = 2;
+}
+
+message DownloadFileRequest {
+  string device_id = 1;
+  string file_key = 2;
 }
 
 message RenewCertificateRequest {

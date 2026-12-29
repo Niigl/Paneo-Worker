@@ -1,0 +1,75 @@
+syntax = "proto3";
+
+// What a device shows and when. The same file exists in paneo-management, paneo-worker and
+// paneo-device (keep the copies identical): the master builds the plan, the worker passes it
+// through unchanged, the device executes it.
+package paneo.content.v1;
+
+option csharp_namespace = "Paneo.Content.V1";
+
+// The master resolves recurrences and time zones into concrete UTC start/end times, so the device
+// only has to pick the latest entry that has started. It keeps working while offline.
+message SchedulePlan {
+  // Changes whenever anything below changes.
+  string revision = 1;
+  // True: the caller's known_revision is current, all other fields are empty.
+  bool unchanged = 2;
+  repeated ScheduleContent schedules = 3;
+  // Sorted by start. If two entries start at the same time the later one in the list wins.
+  repeated TimelineEntry timeline = 4;
+  repeated ContentFile files = 5;
+}
+
+message TimelineEntry {
+  int32 schedule_id = 1;
+  int64 start_unix_ms = 2;
+  // 0 = until the next entry starts. Otherwise the screen is cleared at this time.
+  int64 end_unix_ms = 3;
+}
+
+message ScheduleContent {
+  int32 schedule_id = 1;
+  string name = 2;
+  repeated Zone zones = 3;
+}
+
+// Position and size are percentages of the display.
+message Zone {
+  float x = 1;
+  float y = 2;
+  float width = 3;
+  float height = 4;
+  bool slideshow = 5;
+  repeated ZoneItem items = 6;
+}
+
+enum ContentFit {
+  CONTENT_FIT_CONTAIN = 0;
+  CONTENT_FIT_COVER = 1;
+  CONTENT_FIT_STRETCH = 2;
+}
+
+message ZoneItem {
+  string file_key = 1;
+  // Slideshow only. 0 = until the video ends.
+  uint32 duration_seconds = 2;
+  ContentFit fit = 3;
+  // PDF only: turn the page every n seconds. 0 = first page only.
+  uint32 pdf_page_seconds = 4;
+}
+
+message ContentFile {
+  string key = 1;
+  // Changes when the file is replaced under the same key.
+  string version = 2;
+  int64 size = 3;
+}
+
+// Chunk of a file download. The first message carries version, total_size and not_modified.
+message FileChunk {
+  string version = 1;
+  int64 total_size = 2;
+  // True: the caller's cached_version is current, no data follows.
+  bool not_modified = 3;
+  bytes data = 4;
+}

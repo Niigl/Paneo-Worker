@@ -52,6 +52,8 @@ builder.Services.AddHostedService<WorkerCertificateRenewalBackground>();
 // The server certificate is issued by the master once this worker is registered.
 builder.Services.AddGrpc();
 builder.Services.AddSingleton<DeviceTlsCertificates>();
+// Files the devices play, kept locally (Content:CachePath).
+builder.Services.AddSingleton<ContentCache>();
 builder.Services.AddHostedService<DeviceServerCertificateBackground>();
 
 var deviceGrpcPort = builder.Configuration.GetValue<int?>("Device:GrpcPort")

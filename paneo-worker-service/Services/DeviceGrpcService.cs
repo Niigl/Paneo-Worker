@@ -1,5 +1,7 @@
 using System.Globalization;
+using Google.Protobuf;
 using Grpc.Core;
+using Paneo.Content.V1;
 using paneo_worker_service.DeviceGrpc;
 using paneo_worker_service.Grpc;
 using DeviceStatus = paneo_worker_service.DeviceGrpc.DeviceStatus;
@@ -18,10 +20,13 @@ public sealed class DeviceGrpcService : DeviceService.DeviceServiceBase
     private readonly MasterGrpcChannel _master;
     private readonly IConfiguration _configuration;
     private readonly ILogger<DeviceGrpcService> _log;
+    private readonly ContentCache _cache;
 
-    public DeviceGrpcService(MasterGrpcChannel master, IConfiguration configuration, ILogger<DeviceGrpcService> log)
+    public DeviceGrpcService(MasterGrpcChannel master, ContentCache cache, IConfiguration configuration,
+        ILogger<DeviceGrpcService> log)
     {
         _master = master;
+        _cache = cache;
         _configuration = configuration;
         _log = log;
     }
@@ -79,6 +84,66 @@ public sealed class DeviceGrpcService : DeviceService.DeviceServiceBase
             if (ex.StatusCode is StatusCode.Unavailable or StatusCode.DeadlineExceeded) _master.Reset();
             throw new RpcException(new Status(StatusCode.Unavailable, "Master not reachable"));
         }
+    }
+
+    public override async Task<SchedulePlan> GetSchedule(GetScheduleRequest request, ServerCallContext context)
+    {
+        var deviceId = VerifyDevice(request.DeviceId, context);
+        var thumbprint = context.GetHttpContext().Connection.ClientCertificate!.Thumbprint;
+
+        try
+        {
+            return await _master.CreateDeviceClient().GetDeviceScheduleAsync(
+                new GetDeviceScheduleRequest
+                {
+                    DeviceId = deviceId,
+                    CertThumbprint = thumbprint,
+                    KnownRevision = request.KnownRevision
+                },
+                deadline: DateTime.UtcNow.Add(MasterTimeout), cancellationToken: context.CancellationToken);
+        }
+        catch (RpcException ex)
+        {
+            throw ForDevice(ex, deviceId, "Zeitplan");
+        }
+    }
+
+    public override async Task DownloadFile(
+        DownloadFileRequest request, IServerStreamWriter<FileChunk> responseStream, ServerCallContext context)
+    {
+        var deviceId = VerifyDevice(request.DeviceId, context);
+        var thumbprint = context.GetHttpContext().Connection.ClientCertificate!.Thumbprint;
+        var ct = context.CancellationToken;
+
+        CachedFile file;
+        try
+        {
+            file = await _cache.GetAsync(deviceId, thumbprint, request.FileKey, ct);
+        }
+        catch (RpcException ex)
+        {
+            throw ForDevice(ex, deviceId, "Datei-Download");
+        }
+
+        await using var stream = new FileStream(
+            file.Path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete);
+        await responseStream.WriteAsync(new FileChunk { Version = file.Version, TotalSize = file.Size }, ct);
+
+        var buffer = new byte[64 * 1024];
+        int read;
+        while ((read = await stream.ReadAsync(buffer, ct)) > 0)
+            await responseStream.WriteAsync(new FileChunk { Data = ByteString.CopyFrom(buffer, 0, read) }, ct);
+    }
+
+    /// <summary>Refusals of the master are passed on to the device, everything else is "try again later".</summary>
+    private RpcException ForDevice(RpcException ex, int deviceId, string action)
+    {
+        _log.LogWarning("{Action} für Device {DeviceId} am Master fehlgeschlagen: {Code} {Detail}",
+            action, deviceId, ex.StatusCode, ex.Status.Detail);
+        if (ex.StatusCode is StatusCode.PermissionDenied or StatusCode.NotFound)
+            return new RpcException(new Status(ex.StatusCode, ex.Status.Detail));
+        if (ex.StatusCode is StatusCode.Unavailable or StatusCode.DeadlineExceeded) _master.Reset();
+        return new RpcException(new Status(StatusCode.Unavailable, "Master not reachable"));
     }
 
     /// <summary>"Verify Device ID in Cert": the ID in the request must be the one the CA signed.</summary>

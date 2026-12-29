@@ -28,16 +28,55 @@ public sealed class WorkerRegistrationService
         _log = log;
     }
 
-    public async Task<WorkerRegistration> EnsureRegisteredAsync(CancellationToken ct = default)
+    /// <summary>
+    /// Sends a registration request only if the worker has neither a valid certificate nor an open
+    /// request. With a certificate on disk a new request would never be polled and just stay pending
+    /// in management, even if the registration file is missing or cannot be decrypted.
+    /// </summary>
+    public async Task EnsureRegisteredAsync(CancellationToken ct = default)
     {
-        var existing = await _store.LoadAsync(ct);
-        var registration = existing ?? await RegisterAsync(ct);
-
         var fingerprint = FingerprintOf(await ReadCsrAsync(ct));
+        var expired = false;
+
+        if (CertificateNotAfter() is { } notAfter)
+        {
+            if (notAfter > DateTime.UtcNow)
+            {
+                _log.LogInformation("Worker-Fingerprint: {Fingerprint} - bereits freigegeben, Zertifikat gültig bis {NotAfter:u}",
+                    fingerprint, notAfter);
+                return;
+            }
+
+            // Too old to be renewed: a new approval is needed. Without the old file the poll starts again.
+            _log.LogWarning("Worker-Zertifikat ist seit {NotAfter:u} abgelaufen, registriere neu", notAfter);
+            File.Delete(CertificatePath);
+            expired = true;
+        }
+
+        var registration = (expired ? null : await _store.LoadAsync(ct)) ?? await RegisterAsync(ct);
         _log.LogInformation("Worker-Fingerprint: {Fingerprint} (Request {RequestId}) - im Management vergleichen",
             fingerprint, registration.RequestId);
+    }
 
-        return registration;
+    private string CertificatePath => Path.Combine(
+        _configuration["Cert:OutputPath"]
+        ?? throw new InvalidOperationException("Cert:OutputPath ist nicht konfiguriert!"), "worker.crt");
+
+    /// <summary>Expiry of the certificate issued by the master, null if there is none (or it is unreadable).</summary>
+    private DateTime? CertificateNotAfter()
+    {
+        if (!File.Exists(CertificatePath)) return null;
+        try
+        {
+            using var cert = X509Certificate2.CreateFromPem(File.ReadAllText(CertificatePath));
+            return cert.NotAfter.ToUniversalTime();
+        }
+        catch (CryptographicException ex)
+        {
+            _log.LogError(ex, "{Path} ist kein gültiges Zertifikat, wird verworfen", CertificatePath);
+            File.Delete(CertificatePath);
+            return null;
+        }
     }
 
     /// Same value the master computes from the CSR: first 12 hex chars of SHA-256 over the public key (SPKI).
