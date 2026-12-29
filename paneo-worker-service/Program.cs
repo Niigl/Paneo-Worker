@@ -54,6 +54,9 @@ builder.Services.AddGrpc();
 builder.Services.AddSingleton<DeviceTlsCertificates>();
 // Files the devices play, kept locally (Content:CachePath).
 builder.Services.AddSingleton<ContentCache>();
+// Terminal, updates and services of the devices, opened from the management.
+builder.Services.AddSingleton<DeviceSessions>();
+builder.Services.AddHostedService<ManagementSessionBackground>();
 builder.Services.AddHostedService<DeviceServerCertificateBackground>();
 
 var deviceGrpcPort = builder.Configuration.GetValue<int?>("Device:GrpcPort")

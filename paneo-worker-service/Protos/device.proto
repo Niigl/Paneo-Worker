@@ -3,6 +3,7 @@ syntax = "proto3";
 package paneo.device.v1;
 
 import "schedule.proto";
+import "session.proto";
 
 option csharp_namespace = "paneo_worker_service.DeviceGrpc";
 
@@ -26,6 +27,16 @@ service DeviceService {
 
   // A file used by one of these schedules.
   rpc DownloadFile(DownloadFileRequest) returns (stream paneo.content.v1.FileChunk);
+
+  // Linux devices only. Stays open: the worker asks the device to open a management session.
+  rpc ListenSessions(ListenSessionsRequest) returns (stream paneo.session.v1.SessionRequest);
+
+  // One management session (terminal, updates, services).
+  rpc Session(stream paneo.session.v1.SessionFrame) returns (stream paneo.session.v1.SessionFrame);
+}
+
+message ListenSessionsRequest {
+  string device_id = 1;
 }
 
 message GetScheduleRequest {

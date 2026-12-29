@@ -1,0 +1,35 @@
+syntax = "proto3";
+
+// Management sessions (terminal, updates, services) of Linux devices. The same file exists in
+// paneo-management, paneo-worker and paneo-device (keep the copies identical).
+//
+// The master cannot call a worker and a worker cannot call a device, so both keep a
+// server stream open on which they are asked to open a session. The session itself is a
+// bidirectional stream device -> worker -> master whose frames are only passed through.
+package paneo.session.v1;
+
+option csharp_namespace = "Paneo.Session.V1";
+
+message SessionRequest {
+  string session_id = 1;
+  int32 device_id = 2;
+  // "terminal", "updates", "upgrade", "services" or "service-action"
+  string kind = 3;
+  // Initial terminal size.
+  uint32 cols = 4;
+  uint32 rows = 5;
+  // Only for "service-action": the service and "start", "stop" or "restart".
+  string service = 6;
+  string action = 7;
+}
+
+message SessionFrame {
+  // Only in the first frame of a stream (which carries nothing else to deliver).
+  string session_id = 1;
+  // Set by the worker in the first frame it sends to the master.
+  string cert_thumbprint = 2;
+  // Terminal / command output, or keyboard input.
+  bytes data = 3;
+  // JSON message such as {"type":"resize"} or {"type":"exit"}, passed to the other end unchanged.
+  string control = 4;
+}

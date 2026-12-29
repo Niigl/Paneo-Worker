@@ -2,8 +2,10 @@ using System.Globalization;
 using Google.Protobuf;
 using Grpc.Core;
 using Paneo.Content.V1;
+using Paneo.Session.V1;
 using paneo_worker_service.DeviceGrpc;
 using paneo_worker_service.Grpc;
+using ListenSessionsRequest = paneo_worker_service.DeviceGrpc.ListenSessionsRequest;
 using DeviceStatus = paneo_worker_service.DeviceGrpc.DeviceStatus;
 
 namespace paneo_worker_service.Services;
@@ -21,10 +23,14 @@ public sealed class DeviceGrpcService : DeviceService.DeviceServiceBase
     private readonly IConfiguration _configuration;
     private readonly ILogger<DeviceGrpcService> _log;
     private readonly ContentCache _cache;
+    private readonly DeviceSessions _sessions;
+    private readonly IHostApplicationLifetime _lifetime;
 
     public DeviceGrpcService(MasterGrpcChannel master, ContentCache cache, IConfiguration configuration,
-        ILogger<DeviceGrpcService> log)
+        ILogger<DeviceGrpcService> log, DeviceSessions sessions, IHostApplicationLifetime lifetime)
     {
+        _sessions = sessions;
+        _lifetime = lifetime;
         _master = master;
         _cache = cache;
         _configuration = configuration;
@@ -133,6 +139,86 @@ public sealed class DeviceGrpcService : DeviceService.DeviceServiceBase
         int read;
         while ((read = await stream.ReadAsync(buffer, ct)) > 0)
             await responseStream.WriteAsync(new FileChunk { Data = ByteString.CopyFrom(buffer, 0, read) }, ct);
+    }
+
+    public override async Task ListenSessions(
+        ListenSessionsRequest request, IServerStreamWriter<SessionRequest> responseStream, ServerCallContext context)
+    {
+        var deviceId = VerifyDevice(request.DeviceId, context);
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(
+            context.CancellationToken, _lifetime.ApplicationStopping);
+        var channel = _sessions.Listen(deviceId);
+        try
+        {
+            await foreach (var session in channel.Reader.ReadAllAsync(stop.Token))
+                await responseStream.WriteAsync(session, stop.Token);
+        }
+        catch (OperationCanceledException)
+        {
+            // Device disconnected or the worker stops.
+        }
+        finally
+        {
+            _sessions.Remove(deviceId, channel);
+        }
+    }
+
+    /// <summary>
+    /// A session the master asked for: relayed frame by frame. The master checks the certificate
+    /// thumbprint before it sends any input.
+    /// </summary>
+    public override async Task Session(
+        IAsyncStreamReader<SessionFrame> requestStream, IServerStreamWriter<SessionFrame> responseStream,
+        ServerCallContext context)
+    {
+        var cert = context.GetHttpContext().Connection.ClientCertificate;
+        var deviceId = DeviceTlsCertificates.TryGetDeviceId(cert)
+                       ?? throw new RpcException(new Status(StatusCode.Unauthenticated, "Device certificate required"));
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(
+            context.CancellationToken, _lifetime.ApplicationStopping);
+        var ct = stop.Token;
+
+        if (!await requestStream.MoveNext(ct) || !_sessions.Take(requestStream.Current.SessionId, deviceId))
+            throw new RpcException(new Status(StatusCode.PermissionDenied, "Unknown session"));
+
+        using var master = _master.CreateDeviceClient().RelaySession(cancellationToken: ct);
+        await master.RequestStream.WriteAsync(
+            new SessionFrame { SessionId = requestStream.Current.SessionId, CertThumbprint = cert!.Thumbprint }, ct);
+
+        var upload = UploadAsync();
+        try
+        {
+            await foreach (var frame in master.ResponseStream.ReadAllAsync(ct))
+                await responseStream.WriteAsync(frame, ct);
+        }
+        catch (RpcException ex)
+        {
+            _log.LogWarning("Verwaltungssitzung von Device {DeviceId} am Master beendet: {Code} {Detail}",
+                deviceId, ex.StatusCode, ex.Status.Detail);
+        }
+        catch (OperationCanceledException)
+        {
+        }
+        finally
+        {
+            await stop.CancelAsync();
+            await upload;
+        }
+
+        async Task UploadAsync()
+        {
+            try
+            {
+                await foreach (var frame in requestStream.ReadAllAsync(ct))
+                    await master.RequestStream.WriteAsync(frame, ct);
+                await master.RequestStream.CompleteAsync();
+            }
+            catch (Exception ex) when (ex is RpcException or OperationCanceledException or IOException or InvalidOperationException)
+            {
+                // One side is gone, the other loop ends the session.
+                if (ex is IOException) await stop.CancelAsync();
+            }
+        }
     }
 
     /// <summary>Refusals of the master are passed on to the device, everything else is "try again later".</summary>

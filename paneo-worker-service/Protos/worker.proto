@@ -6,6 +6,7 @@ package paneo.worker.v1;
 
 import "google/protobuf/timestamp.proto";
 import "schedule.proto";
+import "session.proto";
 
 // Served only on the mTLS gRPC port (Grpc:Port). The worker authenticates with the
 // client certificate it received from GET /api/v1/Worker/Request/{RequestId}.
@@ -69,6 +70,15 @@ service DeviceGateway {
 
   // A file used by one of the device's schedules. PERMISSION_DENIED for every other file.
   rpc DownloadDeviceFile (DownloadDeviceFileRequest) returns (stream paneo.content.v1.FileChunk);
+
+  // Stays open: the master asks the worker to open a management session on one of its devices.
+  rpc ListenSessions (ListenSessionsRequest) returns (stream paneo.session.v1.SessionRequest);
+
+  // One management session, relayed between the device and the browser.
+  rpc RelaySession (stream paneo.session.v1.SessionFrame) returns (stream paneo.session.v1.SessionFrame);
+}
+
+message ListenSessionsRequest {
 }
 
 message GetDeviceScheduleRequest {
